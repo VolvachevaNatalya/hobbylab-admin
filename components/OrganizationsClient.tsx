@@ -3,12 +3,13 @@
 import { useState, useTransition, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import type { OrgListItem, OrgUser, CategoryListItem, OrgDetailItem } from "@/types/api";
+import type { OrgListItem, OrgUser, CategoryListItem, OrgDetailItem, UserListItem } from "@/types/api";
 import {
   createOrganization,
   updateOrganization,
   deleteOrganization,
   getOrganizationDetail,
+  fetchUsersForOwnerSelect,
 } from "@/lib/organization-actions";
 import type { OrgFormData } from "@/lib/organization-actions";
 import CitySelector from "@/components/CitySelector";
@@ -40,6 +41,7 @@ interface OrgFormFields {
   trial_lesson_price: string;
   trial_lesson_comment: string;
   category_ids: number[];
+  owner_id: number | null;
 }
 
 interface Props {
@@ -75,6 +77,7 @@ const EMPTY_FORM: OrgFormFields = {
   trial_lesson_price: "",
   trial_lesson_comment: "",
   category_ids: [],
+  owner_id: null,
 };
 
 const HEADINGS = [
@@ -132,6 +135,7 @@ function toFormFields(org: OrgDetailItem): OrgFormFields {
       org.trial_lesson_price != null ? String(org.trial_lesson_price) : "",
     trial_lesson_comment: org.trial_lesson_comment ?? "",
     category_ids: org.categories.map((c) => c.id),
+    owner_id: null,
   };
 }
 
@@ -177,6 +181,10 @@ function buildPayload(fields: OrgFormFields, isCreate: boolean): OrgFormData {
   }
 
   data.category_ids = fields.category_ids;
+
+  if (isCreate) {
+    data.owner_id = fields.owner_id;
+  }
 
   return data;
 }
@@ -244,6 +252,8 @@ export default function OrganizationsClient({
   const [error, setError] = useState<string | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [ownerUsers, setOwnerUsers] = useState<UserListItem[]>([]);
+  const [isLoadingOwnerUsers, setIsLoadingOwnerUsers] = useState(false);
   // Incremented whenever the edit modal is closed, invalidating in-flight fetches
   const detailFetchIdRef = useRef(0);
 
@@ -260,6 +270,13 @@ export default function OrganizationsClient({
     setDetailError(null);
     setIsLoadingDetail(false);
     setModalMode("create");
+    if (ownerUsers.length === 0) {
+      setIsLoadingOwnerUsers(true);
+      fetchUsersForOwnerSelect().then((users) => {
+        setOwnerUsers(users);
+        setIsLoadingOwnerUsers(false);
+      });
+    }
   }
 
   async function openEdit(org: OrgListItem) {
@@ -819,6 +836,43 @@ export default function OrganizationsClient({
                         </div>
                       )}
                     </div>
+
+                    {/* ── Owner (create only) ───────────────────────────────── */}
+                    {modalMode === "create" && (
+                      <div className="flex flex-col gap-3">
+                        <SectionHeader title="Owner" />
+                        {isLoadingOwnerUsers ? (
+                          <p className="text-sm text-gray-400">Loading users…</p>
+                        ) : (
+                          <label className="flex flex-col gap-1">
+                            <span className="text-sm font-medium text-gray-700">
+                              Assign owner
+                            </span>
+                            <select
+                              value={form.owner_id ?? ""}
+                              onChange={(e) =>
+                                setField(
+                                  "owner_id",
+                                  e.target.value ? Number(e.target.value) : null
+                                )
+                              }
+                              disabled={disabled}
+                              className={SELECT_CLASS}
+                            >
+                              <option value="">— No owner —</option>
+                              {ownerUsers.map((u) => (
+                                <option key={u.id} value={u.id}>
+                                  {u.name ? `${u.name} (${u.email})` : u.email}
+                                </option>
+                              ))}
+                            </select>
+                            <p className="text-xs text-gray-400">
+                              Optional. Assigns an existing user as the organization owner.
+                            </p>
+                          </label>
+                        )}
+                      </div>
+                    )}
 
                     {/* ── Categories ────────────────────────────────────────── */}
                     <div className="flex flex-col gap-3">

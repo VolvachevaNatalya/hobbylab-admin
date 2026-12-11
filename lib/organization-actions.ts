@@ -1,6 +1,6 @@
 "use server";
 
-import type { OrgDetailItem } from "@/types/api";
+import type { OrgDetailItem, UserListItem } from "@/types/api";
 import {
   getToken,
   buildAuthHeaders,
@@ -34,6 +34,7 @@ export type OrgFormData = {
   status?: string | null;
   verified?: boolean;
   category_ids?: number[];
+  owner_id?: number | null;
 };
 
 export type OrgActionResult = {
@@ -72,7 +73,7 @@ export async function createOrganization(
   }
 
   if (res.status === 401 || res.status === 403) return { ok: false, sessionExpired: true };
-  if (res.status === 422) {
+  if (res.status === 400 || res.status === 422) {
     const body = await res.json().catch(() => null);
     return { ok: false, message: extractError(body) };
   }
@@ -153,6 +154,29 @@ export async function deleteOrganization(id: number): Promise<OrgActionResult> {
   }
 
   return { ok: true };
+}
+
+export async function fetchUsersForOwnerSelect(): Promise<UserListItem[]> {
+  // Returns up to 100 users for the owner selection dropdown.
+  // Failure silently returns an empty array — the dropdown degrades gracefully.
+  let base: string;
+  try {
+    base = getApiBase();
+  } catch {
+    return [];
+  }
+  const token = await getToken();
+  try {
+    const res = await fetch(`${base}/admin/users?limit=100`, {
+      headers: buildAuthHeaders(token),
+      cache: "no-store",
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.items ?? []) as UserListItem[];
+  } catch {
+    return [];
+  }
 }
 
 export async function getOrganizationDetail(
