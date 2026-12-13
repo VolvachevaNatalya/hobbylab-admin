@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { href: "/organizations", label: "Organizations" },
   { href: "/events", label: "Events" },
   { href: "/categories", label: "Categories" },
+  { href: "/reviews", label: "Reviews" },
 ];
 
 export default async function AdminLayout({

@@ -156,6 +156,27 @@ export interface EventDetailItem {
   created_at: string;
 }
 
+export interface ReviewListItem {
+  id: number;
+  user_id: number | null;
+  user_name: string | null;
+  user_email: string | null;
+  organization_id: number | null;
+  organization_name: string | null;
+  rating: number | null;
+  comment: string | null;
+  status: string | null;
+  created_at: string | null;
+  images: string[];
+}
+
+export interface ReviewListResponse {
+  items: ReviewListItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 export interface OrgDetailItem {
   id: number;
   name: string | null;
