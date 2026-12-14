@@ -5,15 +5,41 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { ReviewListItem } from "@/types/api";
 import { deleteReview } from "@/lib/review-actions";
+import OrgSelector from "@/components/OrgSelector";
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+export interface Filters {
+  search: string;
+  rating: string;
+  status: string;
+  sort: string;
+  organizationId: string;
+}
 
 interface Props {
   items: ReviewListItem[];
   total: number;
   page: number;
   totalPages: number;
+  filters: Filters;
 }
 
 type Toast = { kind: "success" | "error"; message: string };
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function buildHref(f: Filters, page: number): string {
+  const params = new URLSearchParams();
+  if (page > 1) params.set("page", String(page));
+  if (f.search) params.set("search", f.search);
+  if (f.rating) params.set("rating", f.rating);
+  if (f.status) params.set("status", f.status);
+  if (f.sort && f.sort !== "newest") params.set("sort", f.sort);
+  if (f.organizationId) params.set("organization_id", f.organizationId);
+  const qs = params.toString();
+  return qs ? `/reviews?${qs}` : "/reviews";
+}
 
 function formatDate(value: string | null): string {
   if (!value) return "—";
@@ -30,18 +56,18 @@ function formatDate(value: string | null): string {
 
 function statusBadgeClass(status: string): string {
   switch (status.toLowerCase()) {
-    case "approved":
+    case "active":
       return "bg-green-50 text-green-700";
     case "rejected":
       return "bg-red-50 text-red-700";
     case "pending":
       return "bg-amber-50 text-amber-700";
-    case "flagged":
-      return "bg-orange-50 text-orange-700";
     default:
       return "bg-gray-100 text-gray-700";
   }
 }
+
+// ─── Constants ────────────────────────────────────────────────────────────────
 
 const MAX_PREVIEW_IMAGES = 3;
 
@@ -57,7 +83,21 @@ const HEADINGS = [
   "Actions",
 ] as const;
 
-export default function ReviewsClient({ items, total, page, totalPages }: Props) {
+const INPUT_CLASS =
+  "rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500";
+
+const SELECT_CLASS =
+  "rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500";
+
+// ─── Component ────────────────────────────────────────────────────────────────
+
+export default function ReviewsClient({
+  items,
+  total,
+  page,
+  totalPages,
+  filters,
+}: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [confirmReview, setConfirmReview] = useState<ReviewListItem | null>(null);
@@ -65,8 +105,46 @@ export default function ReviewsClient({ items, total, page, totalPages }: Props)
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Uncontrolled ref for the search text input — avoids setState-in-effect.
+  // The key prop resets the DOM value when filters.search changes (e.g. after Clear).
+  const searchRef = useRef<HTMLInputElement>(null);
+
   const hasPrev = page > 1;
   const hasNext = page < totalPages;
+  const hasActiveFilters = !!(
+    filters.search ||
+    filters.rating ||
+    filters.status ||
+    filters.organizationId ||
+    filters.sort !== "newest"
+  );
+
+  // ─── Filter navigation ───────────────────────────────────────────────────
+
+  // Navigate to page 1 with the given filter overrides merged with current state.
+  // The search text input value is read from its DOM ref so select/org changes
+  // include any in-progress search text the user has typed but not yet submitted.
+  function navigate(overrides: Partial<Filters>) {
+    const next: Filters = {
+      ...filters,
+      search: searchRef.current?.value.trim() ?? filters.search,
+      ...overrides,
+    };
+    router.push(buildHref(next, 1));
+  }
+
+  function handleFilterSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    navigate({});
+  }
+
+  function handleClearFilters() {
+    router.push("/reviews");
+    // Text inputs reset automatically via their key prop when filters.search
+    // and filters.organizationId change back to "" after navigation.
+  }
+
+  // ─── Toast ───────────────────────────────────────────────────────────────
 
   function showToast(kind: Toast["kind"], message: string) {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -79,6 +157,8 @@ export default function ReviewsClient({ items, total, page, totalPages }: Props)
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  // ─── Delete dialog ───────────────────────────────────────────────────────
 
   useEffect(() => {
     if (!confirmReview) return;
@@ -123,6 +203,8 @@ export default function ReviewsClient({ items, total, page, totalPages }: Props)
     });
   }
 
+  // ─── Render ───────────────────────────────────────────────────────────────
+
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
@@ -130,6 +212,102 @@ export default function ReviewsClient({ items, total, page, totalPages }: Props)
         <h1 className="text-xl font-semibold text-gray-900">Reviews</h1>
         <span className="text-sm text-gray-400">{total} total</span>
       </div>
+
+      {/* Filter bar */}
+      <form onSubmit={handleFilterSubmit}>
+        <div className="flex flex-wrap items-end gap-3">
+          {/* Search */}
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium text-gray-500">Search</label>
+            <input
+              key={filters.search}
+              ref={searchRef}
+              type="text"
+              defaultValue={filters.search}
+              placeholder="Name, email, org, or review text…"
+              maxLength={200}
+              className={`w-72 ${INPUT_CLASS}`}
+            />
+          </div>
+
+          {/* Rating */}
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium text-gray-500">Rating</label>
+            <select
+              value={filters.rating}
+              onChange={(e) => navigate({ rating: e.target.value })}
+              className={SELECT_CLASS}
+            >
+              <option value="">All</option>
+              {([1, 2, 3, 4, 5] as const).map((n) => (
+                <option key={n} value={String(n)}>
+                  {"★".repeat(n)} {n}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Status */}
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium text-gray-500">Status</label>
+            <select
+              value={filters.status}
+              onChange={(e) => navigate({ status: e.target.value })}
+              className={SELECT_CLASS}
+            >
+              <option value="">All</option>
+              <option value="active">Active</option>
+              <option value="pending">Pending</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </div>
+
+          {/* Sort */}
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-medium text-gray-500">Sort</label>
+            <select
+              value={filters.sort}
+              onChange={(e) => navigate({ sort: e.target.value })}
+              className={SELECT_CLASS}
+            >
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+              <option value="rating_asc">Rating ↑</option>
+              <option value="rating_desc">Rating ↓</option>
+            </select>
+          </div>
+
+          {/* Organization */}
+          <div className="flex w-56 flex-col gap-1">
+            <label className="text-xs font-medium text-gray-500">
+              Organization
+            </label>
+            <OrgSelector
+              value={filters.organizationId}
+              onSelect={(orgId) => navigate({ organizationId: orgId })}
+            />
+          </div>
+
+          {/* Buttons */}
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+            >
+              Search
+            </button>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm text-gray-500 transition-colors hover:bg-gray-50"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+      </form>
 
       {/* Toast */}
       {toast && (
@@ -317,7 +495,7 @@ export default function ReviewsClient({ items, total, page, totalPages }: Props)
         <div className="flex items-center justify-between text-sm">
           {hasPrev ? (
             <Link
-              href={`/reviews?page=${page - 1}`}
+              href={buildHref(filters, page - 1)}
               className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-gray-700 transition-colors hover:bg-gray-50"
             >
               ← Previous
@@ -332,7 +510,7 @@ export default function ReviewsClient({ items, total, page, totalPages }: Props)
           </span>
           {hasNext ? (
             <Link
-              href={`/reviews?page=${page + 1}`}
+              href={buildHref(filters, page + 1)}
               className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-gray-700 transition-colors hover:bg-gray-50"
             >
               Next →
